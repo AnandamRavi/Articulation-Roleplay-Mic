@@ -308,7 +308,7 @@
 
   function replaySarah() { if (lastSarahText) speak(lastSarahText); }
 
-  function finishRoleplay() {
+  async function finishRoleplay() {
     if (waitingForSarah) return;
     if (transcript.filter(item => item.role === "user").length < 2) {
       $("status").textContent = "Please have at least two exchanges with Sarah before finishing.";
@@ -319,18 +319,49 @@
     $("sendBtn").disabled = true;
     $("status").textContent = "Preparing your feedback…";
     window.speechSynthesis && window.speechSynthesis.cancel();
-    google.script.run.withSuccessHandler(report => {
+
+    let report;
+    try {
+      const assessmentResponse = await fetch(BACKEND_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({
+          action: "assessConversation",
+          transcript: transcript
+        })
+      });
+      const assessmentResult = await assessmentResponse.json();
+      if (!assessmentResult.ok || !assessmentResult.data) {
+        throw new Error(assessmentResult.error || "The assessment could not be completed.");
+      }
+      report = assessmentResult.data;
       renderReport(report);
-      google.script.run.withSuccessHandler(saved => {
-        $("saveStatus").textContent = "Your attempt has been saved.";
-      }).withFailureHandler(error => {
-        $("saveStatus").textContent = "Feedback is ready, but the attempt could not be saved: " + (error.message || error);
-      }).saveAttempt(transcript, report);
-    }).withFailureHandler(error => {
+    } catch (error) {
       $("status").textContent = "The assessment could not be completed: " + (error.message || error);
       $("finishBtn").disabled = false;
       $("recordBtn").disabled = false;
-    }).assessConversation(transcript);
+      $("sendBtn").disabled = !$("draft").value.trim();
+      return;
+    }
+
+    try {
+      const saveResponse = await fetch(BACKEND_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({
+          action: "saveAttempt",
+          transcript: transcript,
+          assessment: report
+        })
+      });
+      const saveResult = await saveResponse.json();
+      if (!saveResult.ok || !saveResult.data || !saveResult.data.saved) {
+        throw new Error(saveResult.error || "The attempt could not be saved.");
+      }
+      $("saveStatus").textContent = "Your attempt has been saved.";
+    } catch (error) {
+      $("saveStatus").textContent = "Feedback is ready, but the attempt could not be saved: " + (error.message || error);
+    }
   }
 
   function renderReport(report) {
