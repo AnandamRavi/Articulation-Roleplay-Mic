@@ -231,24 +231,38 @@
     waitingForSarah = true;
     $("status").textContent = "Sarah is thinking…";
     $("turnStatus").textContent = "Waiting for client";
-    google.script.run.withSuccessHandler(result => {
-      waitingForSarah = false;
-      transcript.push({ role:"assistant", content:result.reply });
-      lastSarahText = result.reply;
-      addMessage("assistant", result.reply);
-      $("status").textContent = "Sarah replied. Press Speak when you are ready.";
-      $("turnStatus").textContent = "Your turn";
-      $("recordBtn").disabled = false;
-      $("replayBtn").disabled = false;
-      $("sendBtn").disabled = !$("draft").value.trim();
-      speak(result.reply);
-    }).withFailureHandler(error => {
-      waitingForSarah = false;
-      $("status").textContent = error.message || String(error);
-      $("recordBtn").disabled = false;
-      $("sendBtn").disabled = !$("draft").value.trim();
-      $("turnStatus").textContent = "Response failed — please retry";
-    }).sendToSarah(text, history);
+    fetch(BACKEND_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({
+        action: "sendToSarah",
+        message: text,
+        history: history
+      })
+    })
+      .then(response => response.json())
+      .then(result => {
+        if (!result.ok || !result.data || !result.data.reply) {
+          throw new Error(result.error || "Sarah could not respond. Please try again.");
+        }
+        waitingForSarah = false;
+        transcript.push({ role:"assistant", content:result.data.reply });
+        lastSarahText = result.data.reply;
+        addMessage("assistant", result.data.reply);
+        $("status").textContent = "Sarah replied. Press Speak when you are ready.";
+        $("turnStatus").textContent = "Your turn";
+        $("recordBtn").disabled = false;
+        $("replayBtn").disabled = false;
+        $("sendBtn").disabled = !$("draft").value.trim();
+        speak(result.data.reply);
+      })
+      .catch(error => {
+        waitingForSarah = false;
+        $("status").textContent = error.message || String(error);
+        $("recordBtn").disabled = false;
+        $("sendBtn").disabled = !$("draft").value.trim();
+        $("turnStatus").textContent = "Response failed — please retry";
+      });
   }
 
   function addMessage(role, text) {
