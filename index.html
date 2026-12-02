@@ -99,8 +99,20 @@
 
   const $ = id => document.getElementById(id);
 
-  function init() {
-    google.script.run.withSuccessHandler(data => {
+  const BACKEND_URL = "https://script.google.com/macros/s/AKfycbyX0elheExw3g-ySP4lpkhJsi0Cr7jljlkIR_vvqtcpvVBqUjGmx_un2uU9AzqM-2R16w/exec";
+
+  async function init() {
+    try {
+      const response = await fetch(BACKEND_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ action: "getScenarioIntro" })
+      });
+      const result = await response.json();
+      if (!result.ok || !result.data) {
+        throw new Error(result.error || "The scenario could not be loaded.");
+      }
+      const data = result.data;
       scenario = data;
       $("scenarioTitle").textContent = data.title;
       $("scenarioMeta").textContent = data.level + " • " + data.duration;
@@ -109,7 +121,9 @@
       $("scenarioContext").textContent = data.context;
       $("scenarioObjective").textContent = data.objective;
       setupSpeechRecognition();
-    }).withFailureHandler(showError).getScenarioIntro();
+    } catch (error) {
+      showError(error);
+    }
   }
 
   function setupSpeechRecognition() {
