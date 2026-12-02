@@ -1,84 +1,398 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html>
 <head>
-  <meta charset="utf-8">
+  <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Microphone test</title>
   <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f3f5f8; color: #202938; font: 16px/1.5 Arial, sans-serif; }
-    main { width: min(100%, 520px); padding: 32px; border-radius: 18px; background: white; box-shadow: 0 8px 30px #17203312; }
-    h1 { margin: 0 0 8px; font-size: 26px; }
-    p { color: #596579; }
-    button { margin: 18px 0; border: 0; border-radius: 999px; padding: 13px 24px; background: #2563eb; color: white; font-size: 16px; cursor: pointer; }
-    button:disabled { opacity: .55; cursor: wait; }
-    #status { padding: 12px 14px; border-radius: 10px; background: #f1f5f9; color: #334155; }
-    #result { min-height: 56px; margin-top: 14px; padding: 14px; border: 1px solid #dbe2ea; border-radius: 10px; white-space: pre-wrap; }
-    .hint { font-size: 14px; }
+    :root { color-scheme: light; --ink:#1f2937; --muted:#667085; --line:#e5e7eb; --accent:#2457a6; --soft:#f5f7fb; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#f4f6f9; color:var(--ink); font:16px/1.5 Arial,sans-serif; }
+    .shell { max-width:900px; margin:0 auto; padding:28px 18px 48px; }
+    .panel { background:#fff; border:1px solid var(--line); border-radius:14px; padding:22px; margin-bottom:16px; box-shadow:0 2px 8px rgba(16,24,40,.04); }
+    h1 { font-size:26px; margin:0 0 6px; } h2 { font-size:19px; margin:0 0 12px; }
+    .muted { color:var(--muted); } .eyebrow { color:var(--accent); font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+    .details { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:18px 0; }
+    .detail { background:var(--soft); border-radius:10px; padding:12px; } .detail strong { display:block; font-size:13px; margin-bottom:4px; }
+    button { border:0; border-radius:9px; padding:12px 17px; font-size:15px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .primary { background:var(--accent); color:#fff; } .secondary { background:#edf1f7; color:#243247; } .danger { background:#fcebea; color:#9d2823; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    #conversation { display:flex; flex-direction:column; gap:12px; max-height:440px; overflow:auto; padding:4px 2px; }
+    .bubble { max-width:84%; padding:12px 15px; border-radius:13px; white-space:pre-wrap; }
+    .sarah { background:#edf2fa; align-self:flex-start; border-bottom-left-radius:4px; }
+    .learner { background:#e9f5ed; align-self:flex-end; border-bottom-right-radius:4px; }
+    .speaker { display:block; font-size:12px; font-weight:700; margin-bottom:4px; color:#475467; }
+    textarea { width:100%; min-height:94px; resize:vertical; border:1px solid #cfd5df; border-radius:9px; padding:12px; font:16px/1.5 Arial,sans-serif; margin:10px 0; }
+    .status { min-height:24px; font-size:14px; color:var(--muted); margin:8px 0; }
+    .recording { background:#b42318!important; color:white!important; }
+    .score { font-size:40px; font-weight:700; color:var(--accent); }
+    .criterion { border-top:1px solid var(--line); padding:14px 0; }
+    .criterion-head { display:flex; justify-content:space-between; gap:10px; font-weight:700; }
+    .bar { height:7px; border-radius:10px; background:#edf0f4; margin:8px 0; overflow:hidden; }
+    .bar span { display:block; height:100%; background:#4b78bb; }
+    .quote { border-left:3px solid #b9c9df; padding:5px 10px; margin:8px 0; color:#475467; font-size:14px; }
+    .hidden { display:none!important; }
+    @media(max-width:600px) { .shell{padding:16px 12px 32px}.panel{padding:17px}.details{grid-template-columns:1fr}.bubble{max-width:94%}h1{font-size:23px} }
   </style>
 </head>
 <body>
-  <main>
-    <h1>Microphone test</h1>
-    <p>This checks Chrome speech recognition on a standalone page, outside the Apps Script frame.</p>
-    <button id="start">Start speaking</button>
-    <div id="status" role="status">Ready. Select the button and speak when prompted.</div>
-    <div id="result" aria-live="polite">Your recognised words will appear here.</div>
-    <p class="hint">If Chrome asks for microphone permission, choose Allow. Speak a short sentence in English.</p>
+  <main class="shell">
+    <section class="panel" id="introPanel">
+      <div class="eyebrow">Voice-based communication practice</div>
+      <h1 id="scenarioTitle">Loading scenario…</h1>
+      <p class="muted" id="scenarioMeta"></p>
+      <div class="details">
+        <div class="detail"><strong>Your role</strong><span id="learnerRole"></span></div>
+        <div class="detail"><strong>Client</strong><span id="clientRole"></span></div>
+      </div>
+      <h2>Situation</h2><p id="scenarioContext"></p>
+      <h2>Your objective</h2><p id="scenarioObjective"></p>
+      <p class="muted">Speak naturally. You can review and correct the speech transcript before sending each response. Feedback appears only after the conversation.</p>
+      <button class="primary" id="startBtn" onclick="startRoleplay()">Start role-play</button>
+      <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">
+        <button class="secondary" id="micBridgeBtn" onclick="openMicBridgeTest()">Test microphone connection</button>
+        <p class="status" id="micBridgeStatus" aria-live="polite">This checks the connection between the separate microphone page and this app. It does not start a role-play.</p>
+        <p id="micBridgeReceived" class="muted" style="font-size:14px;white-space:pre-wrap"></p>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="roleplayPanel">
+      <div class="actions" style="justify-content:space-between">
+        <div><div class="eyebrow">Live conversation</div><h2 style="margin:2px 0">You and Sarah</h2></div>
+        <span class="muted" id="turnStatus">Ready</span>
+      </div>
+      <div id="conversation" aria-live="polite"></div>
+      <div class="status" id="status" aria-live="polite">Sarah is ready to speak.</div>
+      <label for="draft"><strong>Your response</strong></label>
+      <textarea id="draft" placeholder="Your recognised speech will appear here. You can correct it before sending." disabled></textarea>
+      <div class="actions">
+        <button class="secondary" id="recordBtn" onclick="toggleRecording()" disabled>🎙 Speak</button>
+        <button class="primary" id="sendBtn" onclick="sendResponse()" disabled>Send response</button>
+        <button class="secondary" id="replayBtn" onclick="replaySarah()" disabled>🔊 Repeat Sarah</button>
+        <button class="danger" id="finishBtn" onclick="finishRoleplay()" disabled>Finish and get feedback</button>
+      </div>
+      <p class="muted" style="font-size:13px;margin-bottom:0">Microphone access is required for speaking. If speech recognition is unavailable in your browser, you can type a response as a temporary fallback.</p>
+    </section>
+
+    <section class="panel hidden" id="reportPanel">
+      <div class="eyebrow">Your feedback</div>
+      <h1>Articulation report</h1>
+      <div class="score" id="overallScore"></div>
+      <p id="overallLevel"></p>
+      <p id="overallComment"></p>
+      <div id="criteria"></div>
+      <h2 style="margin-top:20px">What went well</h2><ul id="strengths"></ul>
+      <h2>What to work on next</h2><ul id="improvements"></ul>
+      <p class="muted" id="limitation" style="font-size:13px"></p>
+      <p class="muted" id="saveStatus"></p>
+    </section>
   </main>
-  <script>
-    const button = document.getElementById('start');
-    const status = document.getElementById('status');
-    const result = document.getElementById('result');
-    let appOrigin = null;
-    let bridgeNonce = null;
 
-    window.addEventListener("message", event => {
-      if (event.source !== window.opener || !event.data || event.data.type !== "ARP_MIC_INIT") return;
-      appOrigin = event.origin;
-      bridgeNonce = event.data.nonce;
-      status.textContent = "Connected to the role-play app. Speak when ready.";
-    });
+<script>
+  let scenario = null;
+  let transcript = [];
+  let recognition = null;
+  let SpeechRecognitionConstructor = null;
+  let isRecording = false;
+  let waitingForSarah = false;
+  let lastSarahText = "";
 
-    window.addEventListener("load", () => {
-      if (window.opener) window.opener.postMessage({ type: "ARP_MIC_READY" }, "*");
+  const $ = id => document.getElementById(id);
+
+  function init() {
+    google.script.run.withSuccessHandler(data => {
+      scenario = data;
+      $("scenarioTitle").textContent = data.title;
+      $("scenarioMeta").textContent = data.level + " • " + data.duration;
+      $("learnerRole").textContent = data.learnerRole;
+      $("clientRole").textContent = data.clientName + " — " + data.clientRole;
+      $("scenarioContext").textContent = data.context;
+      $("scenarioObjective").textContent = data.objective;
+      setupSpeechRecognition();
+    }).withFailureHandler(showError).getScenarioIntro();
+  }
+
+  function setupSpeechRecognition() {
+    SpeechRecognitionConstructor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    if (!SpeechRecognitionConstructor) {
+      $("status").textContent = "Speech recognition is not available in this browser. You can type a response for this prototype; use Chrome for the intended voice experience.";
+    }
+  }
+
+  function configureSpeechRecognition(instance) {
+    instance.lang = "en-IN";
+    instance.interimResults = false;
+    instance.maxAlternatives = 1;
+    console.log("[Roleplay] SpeechRecognition instance created; language:", instance.lang);
+    instance.onstart = () => {
+      console.log("[Roleplay] recognition.onstart");
+      isRecording = true;
+      $("recordBtn").textContent = "■ Stop recording";
+      $("recordBtn").classList.add("recording");
+      $("status").textContent = "Listening… speak naturally, then stop when you have finished.";
+    };
+    instance.onresult = event => {
+      console.log("[Roleplay] recognition.onresult; result count:", event.results.length);
+      const result = event.results[event.results.length - 1][0];
+      $("draft").value = result.transcript;
+      $("draft").dataset.original = result.transcript;
+      $("sendBtn").disabled = !result.transcript.trim() || waitingForSarah;
+      $("status").textContent = "Speech recognised. Review or correct the text, then send it to Sarah.";
+    };
+    instance.onerror = event => {
+      console.error("[Roleplay] recognition.onerror", {
+        error: event.error,
+        message: event.message || "",
+        timeStamp: event.timeStamp
+      });
+      $("status").textContent = event.error === "not-allowed"
+        ? "Speech recognition was blocked by the browser. Microphone access may still be available; please try again."
+        : "Speech recognition issue: " + event.error + ". You can try again or type a correction.";
+    };
+    instance.onend = () => {
+      console.log("[Roleplay] recognition.onend");
+      isRecording = false;
+      $("recordBtn").textContent = "🎙 Speak";
+      $("recordBtn").classList.remove("recording");
+    };
+  }
+
+  function startRoleplay() {
+    $("startBtn").disabled = true;
+    $("startBtn").textContent = "Starting…";
+    $("introPanel").classList.add("hidden");
+    $("roleplayPanel").classList.remove("hidden");
+    $("draft").disabled = false;
+    $("recordBtn").disabled = false;
+    $("finishBtn").disabled = false;
+    transcript.push({ role:"assistant", content:scenario.opening });
+    addMessage("assistant", scenario.opening);
+    lastSarahText = scenario.opening;
+    speak(lastSarahText);
+    $("status").textContent = "Sarah has opened the conversation. Listen, then press Speak to respond.";
+    $("turnStatus").textContent = "Conversation started";
+  }
+
+  function toggleRecording() {
+    if (!SpeechRecognitionConstructor) {
+      $("draft").focus();
+      $("status").textContent = "Speech recognition is unavailable here. Type your response in the box.";
+      return;
+    }
+    if (isRecording && recognition) {
+      recognition.stop();
+      return;
+    }
+    if (waitingForSarah) return;
+    $("draft").value = "";
+    $("draft").dataset.original = "";
+    $("sendBtn").disabled = true;
+    console.log("[Roleplay] recognition.start() requested", {
+      isRecording,
+      waitingForSarah,
+      visibilityState: document.visibilityState
     });
-    button.addEventListener('click', () => {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        status.textContent = 'Speech recognition is not supported in this browser.';
-        return;
+    try {
+      recognition = new SpeechRecognitionConstructor();
+      configureSpeechRecognition(recognition);
+      recognition.start();
+    } catch (error) {
+      console.error("[Roleplay] recognition.start() threw an exception", error.name, error.message);
+      $("status").textContent = "Could not start speech recognition (" + error.name + "). Please try again.";
+    }
+  }
+
+  function sendResponse() {
+    const text = $("draft").value.trim();
+    if (!text || waitingForSarah) return;
+    const original = $("draft").dataset.original || text;
+    const userTurn = { role:"user", content:text, recognisedText:original, corrected:(text !== original) };
+    addMessage("user", text);
+    const history = transcript.map(item => ({ role:item.role, content:item.content }));
+    transcript.push(userTurn);
+    $("draft").value = "";
+    $("sendBtn").disabled = true;
+    $("recordBtn").disabled = true;
+    $("replayBtn").disabled = true;
+    waitingForSarah = true;
+    $("status").textContent = "Sarah is thinking…";
+    $("turnStatus").textContent = "Waiting for client";
+    google.script.run.withSuccessHandler(result => {
+      waitingForSarah = false;
+      transcript.push({ role:"assistant", content:result.reply });
+      lastSarahText = result.reply;
+      addMessage("assistant", result.reply);
+      $("status").textContent = "Sarah replied. Press Speak when you are ready.";
+      $("turnStatus").textContent = "Your turn";
+      $("recordBtn").disabled = false;
+      $("replayBtn").disabled = false;
+      $("sendBtn").disabled = !$("draft").value.trim();
+      speak(result.reply);
+    }).withFailureHandler(error => {
+      waitingForSarah = false;
+      $("status").textContent = error.message || String(error);
+      $("recordBtn").disabled = false;
+      $("sendBtn").disabled = !$("draft").value.trim();
+      $("turnStatus").textContent = "Response failed — please retry";
+    }).sendToSarah(text, history);
+  }
+
+  function addMessage(role, text) {
+    const bubble = document.createElement("div");
+    bubble.className = "bubble " + (role === "user" ? "learner" : "sarah");
+    const speaker = document.createElement("span");
+    speaker.className = "speaker";
+    speaker.textContent = role === "user" ? "YOU" : "SARAH";
+    const content = document.createElement("div");
+    content.textContent = text;
+    bubble.appendChild(speaker);
+    bubble.appendChild(content);
+    $("conversation").appendChild(bubble);
+    $("conversation").scrollTop = $("conversation").scrollHeight;
+  }
+
+  function speak(text) {
+    if (!("speechSynthesis" in window)) {
+      $("status").textContent = "Sarah's text is visible, but speech synthesis is unavailable in this browser.";
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-GB";
+    utterance.rate = 1;
+    const voices = window.speechSynthesis.getVoices();
+    const british = voices.find(voice => /^en-GB/i.test(voice.lang));
+    if (british) utterance.voice = british;
+    utterance.onend = () => { if (!waitingForSarah) $("status").textContent = "Sarah has finished speaking. Your turn."; };
+    $("recordBtn").disabled = true;
+    utterance.onend = () => {
+      if (!waitingForSarah) {
+        $("status").textContent = "Sarah has finished speaking. Your turn.";
+        $("recordBtn").disabled = false;
       }
-      const recognition = new SpeechRecognition();
-      recognition.lang = 'en-IN';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-      button.disabled = true;
-      result.textContent = '';
-      status.textContent = 'Listening… please speak now.';
-      recognition.onresult = event => {
-        const recognisedText = event.results[0][0].transcript;
-        result.textContent = recognisedText;
-        if (window.opener && appOrigin && bridgeNonce) {
-          window.opener.postMessage({ type: "ARP_MIC_RESULT", nonce: bridgeNonce, text: recognisedText }, appOrigin);
-          status.textContent = "Success — speech recognised and sent to the role-play app.";
-        } else {
-          status.textContent = "Speech recognised. No role-play app is connected, so the text stayed on this page.";
-        }
-      };
-      recognition.onerror = event => {
-        status.textContent = 'Recognition error: ' + event.error;
-      };
-      recognition.onend = () => {
-        button.disabled = false;
-        if (status.textContent === 'Listening… please speak now.') status.textContent = 'No speech was recognised. Please try again.';
-      };
-      try { recognition.start(); }
-      catch (error) {
-        button.disabled = false;
-        status.textContent = 'Could not start recognition: ' + error.message;
-      }
+    };
+    utterance.onerror = () => {
+      if (!waitingForSarah) $("recordBtn").disabled = false;
+    };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function replaySarah() { if (lastSarahText) speak(lastSarahText); }
+
+  function finishRoleplay() {
+    if (waitingForSarah) return;
+    if (transcript.filter(item => item.role === "user").length < 2) {
+      $("status").textContent = "Please have at least two exchanges with Sarah before finishing.";
+      return;
+    }
+    $("finishBtn").disabled = true;
+    $("recordBtn").disabled = true;
+    $("sendBtn").disabled = true;
+    $("status").textContent = "Preparing your feedback…";
+    window.speechSynthesis && window.speechSynthesis.cancel();
+    google.script.run.withSuccessHandler(report => {
+      renderReport(report);
+      google.script.run.withSuccessHandler(saved => {
+        $("saveStatus").textContent = "Your attempt has been saved.";
+      }).withFailureHandler(error => {
+        $("saveStatus").textContent = "Feedback is ready, but the attempt could not be saved: " + (error.message || error);
+      }).saveAttempt(transcript, report);
+    }).withFailureHandler(error => {
+      $("status").textContent = "The assessment could not be completed: " + (error.message || error);
+      $("finishBtn").disabled = false;
+      $("recordBtn").disabled = false;
+    }).assessConversation(transcript);
+  }
+
+  function renderReport(report) {
+    $("roleplayPanel").classList.add("hidden");
+    $("reportPanel").classList.remove("hidden");
+    $("overallScore").textContent = report.overallScore + " / 100";
+    $("overallLevel").textContent = report.level;
+    $("overallComment").textContent = report.overallComment;
+    $("limitation").textContent = report.transcriptLimitation;
+    $("criteria").innerHTML = "";
+    report.criteria.forEach(item => {
+      const block = document.createElement("div");
+      block.className = "criterion";
+      const head = document.createElement("div");
+      head.className = "criterion-head";
+      const name = document.createElement("span");
+      name.textContent = item.name + " (" + item.weight + "%)";
+      const score = document.createElement("span");
+      score.textContent = item.score + "/100";
+      head.append(name, score);
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      fill.style.width = item.score + "%";
+      bar.appendChild(fill);
+      const rationale = document.createElement("p");
+      rationale.textContent = item.rationale;
+      block.append(head, bar, rationale);
+      (item.evidence || []).forEach(quote => {
+        const q = document.createElement("div");
+        q.className = "quote";
+        q.textContent = "“" + quote + "”";
+        block.appendChild(q);
+      });
+      $("criteria").appendChild(block);
     });
-  </script>
+    renderList("strengths", report.strengths);
+    renderList("improvements", report.improvements);
+    $("saveStatus").textContent = "Saving your attempt…";
+  }
+
+  function renderList(id, items) {
+    $(id).innerHTML = "";
+    (items || []).forEach(item => {
+      const li = document.createElement("li");
+      li.textContent = item;
+      $(id).appendChild(li);
+    });
+  }
+
+  function showError(error) {
+    $("scenarioTitle").textContent = "Unable to load the role-play";
+    $("scenarioMeta").textContent = error.message || String(error);
+  }
+
+  $("draft").addEventListener("input", () => {
+    $("sendBtn").disabled = !$("draft").value.trim() || waitingForSarah;
+  });
+
+  // Temporary bridge test: the standalone microphone page returns text to this window.
+  const MIC_TEST_URL = "https://anandamravi.github.io/Articulation-Roleplay-Mic/";
+  const MIC_TEST_ORIGIN = "https://anandamravi.github.io";
+  let micTestWindow = null;
+  let micTestNonce = null;
+
+  function openMicBridgeTest() {
+    const randomValues = crypto.getRandomValues(new Uint32Array(4));
+    micTestNonce = Array.from(randomValues).map(value => value.toString(16)).join("-");
+    $("micBridgeReceived").textContent = "";
+    $("micBridgeStatus").textContent = "Opening the separate microphone page…";
+    micTestWindow = window.open(MIC_TEST_URL, "arpMicBridgeTest", "width=520,height=680");
+    if (!micTestWindow) {
+      $("micBridgeStatus").textContent = "The popup was blocked. Please allow pop-ups for this Apps Script page and try again.";
+      return;
+    }
+    $("micBridgeStatus").textContent = "Microphone page opened. Allow it to connect, then speak a short sentence.";
+  }
+
+  window.addEventListener("message", event => {
+    if (event.origin !== MIC_TEST_ORIGIN || event.source !== micTestWindow) return;
+    const data = event.data || {};
+    if (data.type === "ARP_MIC_READY") {
+      micTestWindow.postMessage({ type: "ARP_MIC_INIT", nonce: micTestNonce }, MIC_TEST_ORIGIN);
+      $("micBridgeStatus").textContent = "Connection established. Speak in the microphone window.";
+    } else if (data.type === "ARP_MIC_RESULT" && data.nonce === micTestNonce && typeof data.text === "string") {
+      $("micBridgeReceived").textContent = "Received from microphone page: “" + data.text + "”";
+      $("micBridgeStatus").textContent = "Success — the recognised text reached the Apps Script app.";
+    }
+  });
+
+  window.addEventListener("load", init);
+</script>
 </body>
 </html>
