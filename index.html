@@ -30,6 +30,19 @@
     const button = document.getElementById('start');
     const status = document.getElementById('status');
     const result = document.getElementById('result');
+    let appOrigin = null;
+    let bridgeNonce = null;
+
+    window.addEventListener("message", event => {
+      if (event.source !== window.opener || !event.data || event.data.type !== "ARP_MIC_INIT") return;
+      appOrigin = event.origin;
+      bridgeNonce = event.data.nonce;
+      status.textContent = "Connected to the role-play app. Speak when ready.";
+    });
+
+    window.addEventListener("load", () => {
+      if (window.opener) window.opener.postMessage({ type: "ARP_MIC_READY" }, "*");
+    });
     button.addEventListener('click', () => {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
@@ -44,8 +57,14 @@
       result.textContent = '';
       status.textContent = 'Listening… please speak now.';
       recognition.onresult = event => {
-        result.textContent = event.results[0][0].transcript;
-        status.textContent = 'Success — speech was recognised.';
+        const recognisedText = event.results[0][0].transcript;
+        result.textContent = recognisedText;
+        if (window.opener && appOrigin && bridgeNonce) {
+          window.opener.postMessage({ type: "ARP_MIC_RESULT", nonce: bridgeNonce, text: recognisedText }, appOrigin);
+          status.textContent = "Success — speech recognised and sent to the role-play app.";
+        } else {
+          status.textContent = "Speech recognised. No role-play app is connected, so the text stayed on this page.";
+        }
       };
       recognition.onerror = event => {
         status.textContent = 'Recognition error: ' + event.error;
