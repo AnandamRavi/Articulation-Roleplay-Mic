@@ -101,6 +101,7 @@
   let finalTranscript = "";
   let silenceTimer = null;
   let restartTimer = null;
+  let pendingSarahReplay = false;
   const SILENCE_TIMEOUT_MS = 5000;
 
   const $ = id => document.getElementById(id);
@@ -193,6 +194,11 @@
       isRecording = false;
       $("recordBtn").textContent = "🎙 Speak";
       $("recordBtn").classList.remove("recording");
+      if (pendingSarahReplay) {
+        pendingSarahReplay = false;
+        speak(lastSarahText, { resumeListening: true });
+        return;
+      }
       if (listeningActive && !waitingForSarah) {
         clearTimeout(restartTimer);
         restartTimer = setTimeout(() => {
@@ -352,7 +358,7 @@
     $("conversation").scrollTop = $("conversation").scrollHeight;
   }
 
-  function speak(text) {
+  function speak(text, options = {}) {
     if (!("speechSynthesis" in window)) {
       $("status").textContent = "Sarah's text is visible, but speech synthesis is unavailable in this browser.";
       return;
@@ -373,7 +379,11 @@
       if (!waitingForSarah) {
         $("status").textContent = "Sarah has finished. Listening for your response…";
         $("turnStatus").textContent = "Your turn";
-        startListeningAutomatically();
+        if (options.resumeListening) {
+          beginListening(false);
+        } else {
+          startListeningAutomatically();
+        }
       }
     };
     utterance.onerror = () => {
@@ -385,7 +395,18 @@
     window.speechSynthesis.speak(utterance);
   }
 
-  function replaySarah() { if (lastSarahText) speak(lastSarahText); }
+  function replaySarah() {
+    if (!lastSarahText || waitingForSarah) return;
+    // Stop recognition before replay so Sarah's own voice cannot be submitted as the learner.
+    listeningActive = false;
+    clearListeningTimers();
+    if (recognition && isRecording) {
+      pendingSarahReplay = true;
+      recognition.stop();
+    } else {
+      speak(lastSarahText, { resumeListening: true });
+    }
+  }
 
   async function finishRoleplay() {
     if (waitingForSarah) return;
@@ -415,6 +436,8 @@
       }
       report = assessmentResult.data;
       renderReport(report);
+      // Give the browser a chance to paint the report before the save request begins.
+      await new Promise(resolve => requestAnimationFrame(resolve));
     } catch (error) {
       $("status").textContent = "The assessment could not be completed: " + (error.message || error);
       $("finishBtn").disabled = false;
@@ -446,6 +469,7 @@
   function renderReport(report) {
     $("roleplayPanel").classList.add("hidden");
     $("reportPanel").classList.remove("hidden");
+    $("reportPanel").scrollIntoView({ behavior: "smooth", block: "start" });
     $("overallScore").textContent = report.overallScore + " / 100";
     $("overallLevel").textContent = report.level;
     $("overallComment").textContent = report.overallComment;
