@@ -206,7 +206,7 @@
       });
       $("status").textContent = event.error === "not-allowed"
         ? "Speech recognition was blocked by the browser. Microphone access may still be available; please try again."
-        : "Speech recognition issue: " + event.error + ". You can try again or type a correction.";
+        : "Speech recognition issue: " + event.error + ". You can type a correction.";
     };
     instance.onend = () => {
       console.log("[Roleplay] recognition.onend");
@@ -234,7 +234,7 @@
     } catch (error) {
       console.error("[Roleplay] recognition restart failed", error.name, error.message);
       listeningActive = false;
-      $("status").textContent = "Continuous listening stopped. You can press Speak to try again or type your response.";
+      setStatus("Continuous listening stopped. You can type your response and press Ctrl + Enter.", "error");
     }
   }
 
@@ -276,7 +276,7 @@
   function startListeningAutomatically() {
     if (waitingForSarah || isRecording) return;
     if (!SpeechRecognitionConstructor) {
-      $("status").textContent = "Speech recognition is unavailable. Type your response below, or use Speak if available.";
+      $("status").textContent = "Speech recognition is unavailable. Type your response and press Ctrl + Enter.";
       $("draft").focus();
       return;
     }
@@ -398,11 +398,16 @@
   async function finishRoleplay() {
     if (waitingForSarah) return;
     if (transcript.filter(item => item.role === "user").length < 2) {
-      $("status").textContent = "Please have at least two exchanges with Sarah before finishing.";
+      setStatus("Please have at least two exchanges with Sarah before finishing.", "error");
       return;
     }
     $("finishBtn").disabled = true;
+    $("replayBtn").disabled = true;
+    $("draft").disabled = true;
     setStatus("Preparing your feedback…", "processing");
+    listeningActive = false;
+    clearListeningTimers();
+    if (recognition && isRecording) recognition.stop();
     window.speechSynthesis && window.speechSynthesis.cancel();
 
     let report;
@@ -424,8 +429,11 @@
       // Give the browser a chance to paint the report before the save request begins.
       await new Promise(resolve => requestAnimationFrame(resolve));
     } catch (error) {
-      $("status").textContent = "The assessment could not be completed: " + (error.message || error);
       $("finishBtn").disabled = false;
+      $("replayBtn").disabled = !lastSarahText;
+      $("draft").disabled = false;
+      setStatus("The assessment could not be completed: " + (error.message || error), "error");
+      if (SpeechRecognitionConstructor) beginListening(false);
       return;
     }
 
@@ -502,9 +510,6 @@
     $("scenarioTitle").textContent = "Unable to load the role-play";
     $("scenarioMeta").textContent = error.message || String(error);
   }
-
-  $("draft").addEventListener("input", () => {
-  });
 
   $("draft").addEventListener("keydown", event => {
     if (event.ctrlKey && event.key === "Enter" && !waitingForSarah && $("draft").value.trim()) {
