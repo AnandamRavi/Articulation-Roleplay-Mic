@@ -378,7 +378,7 @@
     window.speechSynthesis.cancel();
     sarahSpeaking = true;
     // Keep the microphone active during Sarah's speech so the learner can barge in.
-    if (SpeechRecognitionConstructor && !waitingForSarah) beginListening(true);
+    if (SpeechRecognitionConstructor && !waitingForSarah) beginListening(!!options.resumeListening ? false : true);
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-GB";
     utterance.rate = 1;
