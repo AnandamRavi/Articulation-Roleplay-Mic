@@ -178,14 +178,14 @@
     $("introPanel").classList.add("hidden");
     $("roleplayPanel").classList.remove("hidden");
     $("draft").disabled = false;
-    $("recordBtn").disabled = false;
+    $("recordBtn").disabled = true;
     $("finishBtn").disabled = false;
     transcript.push({ role:"assistant", content:scenario.opening });
     addMessage("assistant", scenario.opening);
     lastSarahText = scenario.opening;
+    $("status").textContent = "Sarah is speaking…";
+    $("turnStatus").textContent = "Sarah speaking";
     speak(lastSarahText);
-    $("status").textContent = "Sarah has opened the conversation. Listen, then press Speak to respond.";
-    $("turnStatus").textContent = "Conversation started";
   }
 
   function toggleRecording() {
@@ -214,6 +214,28 @@
     } catch (error) {
       console.error("[Roleplay] recognition.start() threw an exception", error.name, error.message);
       $("status").textContent = "Could not start speech recognition (" + error.name + "). Please try again.";
+    }
+  }
+
+  function startListeningAutomatically() {
+    if (waitingForSarah || isRecording) return;
+    if (!SpeechRecognitionConstructor) {
+      $("recordBtn").disabled = false;
+      $("status").textContent = "Speech recognition is unavailable. Type your response below, or use Speak if available.";
+      $("draft").focus();
+      return;
+    }
+    $("draft").value = "";
+    $("draft").dataset.original = "";
+    $("sendBtn").disabled = true;
+    try {
+      recognition = new SpeechRecognitionConstructor();
+      configureSpeechRecognition(recognition);
+      recognition.start();
+    } catch (error) {
+      console.error("[Roleplay] automatic recognition.start() failed", error.name, error.message);
+      $("recordBtn").disabled = false;
+      $("status").textContent = "Automatic listening could not start. Press Speak to try again, or type your response.";
     }
   }
 
@@ -292,16 +314,23 @@
     const voices = window.speechSynthesis.getVoices();
     const british = voices.find(voice => /^en-GB/i.test(voice.lang));
     if (british) utterance.voice = british;
-    utterance.onend = () => { if (!waitingForSarah) $("status").textContent = "Sarah has finished speaking. Your turn."; };
     $("recordBtn").disabled = true;
+    utterance.onstart = () => {
+      $("status").textContent = "Sarah is speaking…";
+      $("turnStatus").textContent = "Sarah speaking";
+    };
     utterance.onend = () => {
       if (!waitingForSarah) {
-        $("status").textContent = "Sarah has finished speaking. Your turn.";
-        $("recordBtn").disabled = false;
+        $("status").textContent = "Sarah has finished. Listening for your response…";
+        $("turnStatus").textContent = "Your turn";
+        startListeningAutomatically();
       }
     };
     utterance.onerror = () => {
-      if (!waitingForSarah) $("recordBtn").disabled = false;
+      if (!waitingForSarah) {
+        $("status").textContent = "Sarah's voice could not play. You can use Speak to continue.";
+        $("recordBtn").disabled = false;
+      }
     };
     window.speechSynthesis.speak(utterance);
   }
