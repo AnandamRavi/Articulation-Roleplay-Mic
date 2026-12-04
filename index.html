@@ -24,8 +24,18 @@
     .learner { background:#e9f5ed; align-self:flex-end; border-bottom-right-radius:4px; }
     .speaker { display:block; font-size:12px; font-weight:700; margin-bottom:4px; color:#475467; }
     textarea { width:100%; min-height:94px; resize:vertical; border:1px solid #cfd5df; border-radius:9px; padding:12px; font:16px/1.5 Arial,sans-serif; margin:10px 0; }
-    .status { min-height:24px; font-size:14px; color:var(--muted); margin:8px 0; }
-    .recording { background:#b42318!important; color:white!important; }
+    .status { min-height:24px; font-size:14px; color:var(--muted); margin:0; }
+    .status-indicator { display:flex; align-items:center; gap:10px; padding:12px 14px; margin:12px 0; border:1px solid var(--line); border-radius:10px; background:#f8fafc; }
+    .status-dot { width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:#98a2b3; }
+    .status-indicator[data-state="speaking"] { background:#edf4ff; border-color:#c7d9f5; }
+    .status-indicator[data-state="speaking"] .status-dot { background:#3575c5; animation:pulse 1.2s infinite; }
+    .status-indicator[data-state="listening"] { background:#ecfdf3; border-color:#b7e4c7; }
+    .status-indicator[data-state="listening"] .status-dot { background:#12a150; animation:pulse 1.2s infinite; }
+    .status-indicator[data-state="processing"] { background:#fff8e8; border-color:#f2d89a; }
+    .status-indicator[data-state="processing"] .status-dot { background:#d69e20; animation:pulse 1.2s infinite; }
+    .status-indicator[data-state="error"] { background:#fff1f0; border-color:#f3c2bf; }
+    .status-indicator[data-state="error"] .status-dot { background:#b42318; }
+    @keyframes pulse { 50% { opacity:.35; transform:scale(.85); } }
     .score { font-size:40px; font-weight:700; color:var(--accent); }
     .criterion { border-top:1px solid var(--line); padding:14px 0; }
     .criterion-head { display:flex; justify-content:space-between; gap:10px; font-weight:700; }
@@ -51,11 +61,6 @@
       <p class="muted">Speak naturally. You can review and correct the speech transcript before sending each response. Feedback appears only after the conversation.</p>
       <p style="background:#edf2fa;border-left:3px solid #2457a6;padding:10px 12px;border-radius:6px;margin:12px 0"><strong>Headset recommended:</strong> A headset will make the conversation work better by reducing the chance that your microphone picks up Sarah’s voice. You can still try without one, but interruptions may be less reliable.</p>
       <button class="primary" id="startBtn" onclick="startRoleplay()">Start role-play</button>
-      <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">
-        <button class="secondary" id="micBridgeBtn" onclick="openMicBridgeTest()">Test microphone connection</button>
-        <p class="status" id="micBridgeStatus" aria-live="polite">This checks the connection between the separate microphone page and this app. It does not start a role-play.</p>
-        <p id="micBridgeReceived" class="muted" style="font-size:14px;white-space:pre-wrap"></p>
-      </div>
     </section>
 
     <section class="panel hidden" id="roleplayPanel">
@@ -64,16 +69,17 @@
         <span class="muted" id="turnStatus">Ready</span>
       </div>
       <div id="conversation" aria-live="polite"></div>
-      <div class="status" id="status" aria-live="polite">Sarah is ready to speak.</div>
+      <div class="status-indicator" id="statusIndicator" data-state="ready" aria-live="polite">
+        <span class="status-dot"></span>
+        <span class="status" id="status">Sarah is ready to speak.</span>
+      </div>
       <label for="draft"><strong>Your response</strong></label>
       <textarea id="draft" placeholder="Your recognised speech will appear here. You can correct it before sending." disabled></textarea>
       <div class="actions">
-        <button class="secondary" id="recordBtn" onclick="toggleRecording()" disabled>🎙 Speak</button>
-        <button class="primary" id="sendBtn" onclick="sendResponse()" disabled>Send response</button>
         <button class="secondary" id="replayBtn" onclick="replaySarah()" disabled>🔊 Repeat Sarah</button>
-        <button class="danger" id="finishBtn" onclick="finishRoleplay()" disabled>Finish and get feedback</button>
+        <button class="primary" id="finishBtn" onclick="finishRoleplay()" disabled>Finish and get feedback</button>
       </div>
-      <p class="muted" style="font-size:13px;margin-bottom:0">Microphone access is required for speaking. If speech recognition is unavailable in your browser, you can type a response as a temporary fallback.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0">Your speech is detected automatically. You can edit the recognised transcript before it is sent. If speech recognition is unavailable, type your response and press Ctrl + Enter.</p>
     </section>
 
     <section class="panel hidden" id="reportPanel">
@@ -107,6 +113,11 @@
   const SILENCE_TIMEOUT_MS = 5000;
 
   const $ = id => document.getElementById(id);
+
+  function setStatus(message, state) {
+    $("status").textContent = message;
+    if (state) $("statusIndicator").dataset.state = state;
+  }
 
   const BACKEND_URL = "https://script.google.com/macros/s/AKfycbyX0elheExw3g-ySP4lpkhJsi0Cr7jljlkIR_vvqtcpvVBqUjGmx_un2uU9AzqM-2R16w/exec";
 
@@ -151,9 +162,7 @@
     instance.onstart = () => {
       console.log("[Roleplay] recognition.onstart");
       isRecording = true;
-      $("recordBtn").textContent = "■ Stop recording";
-      $("recordBtn").classList.add("recording");
-      $("status").textContent = "Listening… your response will be sent after 5 seconds of silence.";
+      setStatus("Listening… your response will be sent after 5 seconds of silence.", "listening");
     };
     instance.onresult = event => {
       console.log("[Roleplay] recognition.onresult; result count:", event.results.length);
@@ -173,18 +182,17 @@
         if (sarahSpeaking) {
           sarahSpeaking = false;
           if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-          $("status").textContent = "You interrupted Sarah. Listening to your response…";
+          setStatus("You interrupted Sarah. Listening to your response…", "listening");
           $("turnStatus").textContent = "Your turn";
         }
         $("draft").value = recognised;
         $("draft").dataset.original = recognised;
-        $("sendBtn").disabled = false;
-        $("status").textContent = "Listening… I'll send your response after 5 seconds of silence.";
+        setStatus("Listening… your response will be sent after 5 seconds of silence.", "listening");
         clearTimeout(silenceTimer);
         if (sarahSpeaking) return;
         silenceTimer = setTimeout(() => {
           if (listeningActive && !waitingForSarah && !sarahSpeaking && $("draft").value.trim()) {
-            $("status").textContent = "Sending your response…";
+            setStatus("Sending your response…", "processing");
             sendResponse();
           }
         }, SILENCE_TIMEOUT_MS);
@@ -203,8 +211,6 @@
     instance.onend = () => {
       console.log("[Roleplay] recognition.onend");
       isRecording = false;
-      $("recordBtn").textContent = "🎙 Speak";
-      $("recordBtn").classList.remove("recording");
       if (pendingSarahReplay) {
         pendingSarahReplay = false;
         speak(lastSarahText, { resumeListening: true });
@@ -228,7 +234,6 @@
     } catch (error) {
       console.error("[Roleplay] recognition restart failed", error.name, error.message);
       listeningActive = false;
-      $("recordBtn").disabled = false;
       $("status").textContent = "Continuous listening stopped. You can press Speak to try again or type your response.";
     }
   }
@@ -250,7 +255,6 @@
       $("draft").value = "";
       $("draft").dataset.original = "";
     }
-    $("sendBtn").disabled = true;
     startRecognitionInstance();
   }
 
@@ -260,43 +264,18 @@
     $("introPanel").classList.add("hidden");
     $("roleplayPanel").classList.remove("hidden");
     $("draft").disabled = false;
-    $("recordBtn").disabled = true;
     $("finishBtn").disabled = false;
     transcript.push({ role:"assistant", content:scenario.opening });
     addMessage("assistant", scenario.opening);
     lastSarahText = scenario.opening;
-    $("status").textContent = "Sarah is speaking…";
+    setStatus("Sarah is speaking…", "speaking");
     $("turnStatus").textContent = "Sarah speaking";
     speak(lastSarahText);
-  }
-
-  function toggleRecording() {
-    if (!SpeechRecognitionConstructor) {
-      $("draft").focus();
-      $("status").textContent = "Speech recognition is unavailable here. Type your response in the box.";
-      return;
-    }
-    if (isRecording && recognition) {
-      listeningActive = false;
-      clearListeningTimers();
-      recognition.stop();
-      $("sendBtn").disabled = !$("draft").value.trim();
-      $("status").textContent = "Recording stopped. You can correct the transcript or send it.";
-      return;
-    }
-    if (waitingForSarah) return;
-    console.log("[Roleplay] recognition.start() requested", {
-      isRecording,
-      waitingForSarah,
-      visibilityState: document.visibilityState
-    });
-    beginListening(true);
   }
 
   function startListeningAutomatically() {
     if (waitingForSarah || isRecording) return;
     if (!SpeechRecognitionConstructor) {
-      $("recordBtn").disabled = false;
       $("status").textContent = "Speech recognition is unavailable. Type your response below, or use Speak if available.";
       $("draft").focus();
       return;
@@ -316,11 +295,9 @@
     const history = transcript.map(item => ({ role:item.role, content:item.content }));
     transcript.push(userTurn);
     $("draft").value = "";
-    $("sendBtn").disabled = true;
-    $("recordBtn").disabled = true;
     $("replayBtn").disabled = true;
     waitingForSarah = true;
-    $("status").textContent = "Sarah is thinking…";
+    setStatus("Processing your response…", "processing");
     $("turnStatus").textContent = "Waiting for client";
     fetch(BACKEND_URL, {
       method: "POST",
@@ -340,18 +317,14 @@
         transcript.push({ role:"assistant", content:result.data.reply });
         lastSarahText = result.data.reply;
         addMessage("assistant", result.data.reply);
-        $("status").textContent = "Sarah replied. Listening will start automatically.";
+        setStatus("Sarah replied. Listening will start automatically.", "listening");
         $("turnStatus").textContent = "Your turn";
-        $("recordBtn").disabled = false;
         $("replayBtn").disabled = false;
-        $("sendBtn").disabled = !$("draft").value.trim();
         speak(result.data.reply);
       })
       .catch(error => {
         waitingForSarah = false;
         $("status").textContent = error.message || String(error);
-        $("recordBtn").disabled = false;
-        $("sendBtn").disabled = !$("draft").value.trim();
         $("turnStatus").textContent = "Response failed — please retry";
       });
   }
@@ -385,15 +358,14 @@
     const voices = window.speechSynthesis.getVoices();
     const british = voices.find(voice => /^en-GB/i.test(voice.lang));
     if (british) utterance.voice = british;
-    $("recordBtn").disabled = true;
     utterance.onstart = () => {
-      $("status").textContent = "Sarah is speaking…";
+      setStatus("Sarah is speaking…", "speaking");
       $("turnStatus").textContent = "Sarah speaking";
     };
     utterance.onend = () => {
       sarahSpeaking = false;
       if (!waitingForSarah) {
-        $("status").textContent = "Sarah has finished. Listening for your response…";
+        setStatus("Sarah has finished. Listening for your response…", "listening");
         $("turnStatus").textContent = "Your turn";
         if (!listeningActive) {
           if (options.resumeListening) beginListening(false);
@@ -405,7 +377,6 @@
       sarahSpeaking = false;
       if (!waitingForSarah) {
         $("status").textContent = "Sarah's voice could not play. You can use Speak to continue.";
-        $("recordBtn").disabled = false;
       }
     };
     window.speechSynthesis.speak(utterance);
@@ -431,9 +402,7 @@
       return;
     }
     $("finishBtn").disabled = true;
-    $("recordBtn").disabled = true;
-    $("sendBtn").disabled = true;
-    $("status").textContent = "Preparing your feedback…";
+    setStatus("Preparing your feedback…", "processing");
     window.speechSynthesis && window.speechSynthesis.cancel();
 
     let report;
@@ -457,8 +426,6 @@
     } catch (error) {
       $("status").textContent = "The assessment could not be completed: " + (error.message || error);
       $("finishBtn").disabled = false;
-      $("recordBtn").disabled = false;
-      $("sendBtn").disabled = !$("draft").value.trim();
       return;
     }
 
@@ -537,37 +504,12 @@
   }
 
   $("draft").addEventListener("input", () => {
-    $("sendBtn").disabled = !$("draft").value.trim() || waitingForSarah;
   });
 
-  // Temporary bridge test: the standalone microphone page returns text to this window.
-  const MIC_TEST_URL = "https://anandamravi.github.io/Articulation-Roleplay-Mic/";
-  const MIC_TEST_ORIGIN = "https://anandamravi.github.io";
-  let micTestWindow = null;
-  let micTestNonce = null;
-
-  function openMicBridgeTest() {
-    const randomValues = crypto.getRandomValues(new Uint32Array(4));
-    micTestNonce = Array.from(randomValues).map(value => value.toString(16)).join("-");
-    $("micBridgeReceived").textContent = "";
-    $("micBridgeStatus").textContent = "Opening the separate microphone page…";
-    micTestWindow = window.open(MIC_TEST_URL, "arpMicBridgeTest", "width=520,height=680");
-    if (!micTestWindow) {
-      $("micBridgeStatus").textContent = "The popup was blocked. Please allow pop-ups for this Apps Script page and try again.";
-      return;
-    }
-    $("micBridgeStatus").textContent = "Microphone page opened. Allow it to connect, then speak a short sentence.";
-  }
-
-  window.addEventListener("message", event => {
-    if (event.origin !== MIC_TEST_ORIGIN || event.source !== micTestWindow) return;
-    const data = event.data || {};
-    if (data.type === "ARP_MIC_READY") {
-      micTestWindow.postMessage({ type: "ARP_MIC_INIT", nonce: micTestNonce }, MIC_TEST_ORIGIN);
-      $("micBridgeStatus").textContent = "Connection established. Speak in the microphone window.";
-    } else if (data.type === "ARP_MIC_RESULT" && data.nonce === micTestNonce && typeof data.text === "string") {
-      $("micBridgeReceived").textContent = "Received from microphone page: “" + data.text + "”";
-      $("micBridgeStatus").textContent = "Success — the recognised text reached the Apps Script app.";
+  $("draft").addEventListener("keydown", event => {
+    if (event.ctrlKey && event.key === "Enter" && !waitingForSarah && $("draft").value.trim()) {
+      event.preventDefault();
+      sendResponse();
     }
   });
 
