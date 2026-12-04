@@ -49,6 +49,7 @@
       <h2>Situation</h2><p id="scenarioContext"></p>
       <h2>Your objective</h2><p id="scenarioObjective"></p>
       <p class="muted">Speak naturally. You can review and correct the speech transcript before sending each response. Feedback appears only after the conversation.</p>
+      <p style="background:#edf2fa;border-left:3px solid #2457a6;padding:10px 12px;border-radius:6px;margin:12px 0"><strong>Headset recommended:</strong> A headset will make the conversation work better by reducing the chance that your microphone picks up Sarah’s voice. You can still try without one, but interruptions may be less reliable.</p>
       <button class="primary" id="startBtn" onclick="startRoleplay()">Start role-play</button>
       <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">
         <button class="secondary" id="micBridgeBtn" onclick="openMicBridgeTest()">Test microphone connection</button>
@@ -102,6 +103,7 @@
   let silenceTimer = null;
   let restartTimer = null;
   let pendingSarahReplay = false;
+  let sarahSpeaking = false;
   const SILENCE_TIMEOUT_MS = 5000;
 
   const $ = id => document.getElementById(id);
@@ -166,13 +168,22 @@
       }
       const recognised = (finalTranscript + interimTranscript).trim();
       if (recognised) {
+        // Treat recognised speech during Sarah's turn as the learner interrupting.
+        // Stop Sarah immediately, while keeping recognition active for the learner.
+        if (sarahSpeaking) {
+          sarahSpeaking = false;
+          if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+          $("status").textContent = "You interrupted Sarah. Listening to your response…";
+          $("turnStatus").textContent = "Your turn";
+        }
         $("draft").value = recognised;
         $("draft").dataset.original = recognised;
         $("sendBtn").disabled = false;
         $("status").textContent = "Listening… I'll send your response after 5 seconds of silence.";
         clearTimeout(silenceTimer);
+        if (sarahSpeaking) return;
         silenceTimer = setTimeout(() => {
-          if (listeningActive && !waitingForSarah && $("draft").value.trim()) {
+          if (listeningActive && !waitingForSarah && !sarahSpeaking && $("draft").value.trim()) {
             $("status").textContent = "Sending your response…";
             sendResponse();
           }
@@ -365,6 +376,9 @@
       return;
     }
     window.speechSynthesis.cancel();
+    sarahSpeaking = true;
+    // Keep the microphone active during Sarah's speech so the learner can barge in.
+    if (SpeechRecognitionConstructor && !waitingForSarah) beginListening(true);
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "en-GB";
     utterance.rate = 1;
@@ -377,17 +391,18 @@
       $("turnStatus").textContent = "Sarah speaking";
     };
     utterance.onend = () => {
+      sarahSpeaking = false;
       if (!waitingForSarah) {
         $("status").textContent = "Sarah has finished. Listening for your response…";
         $("turnStatus").textContent = "Your turn";
-        if (options.resumeListening) {
-          beginListening(false);
-        } else {
-          startListeningAutomatically();
+        if (!listeningActive) {
+          if (options.resumeListening) beginListening(false);
+          else startListeningAutomatically();
         }
       }
     };
     utterance.onerror = () => {
+      sarahSpeaking = false;
       if (!waitingForSarah) {
         $("status").textContent = "Sarah's voice could not play. You can use Speak to continue.";
         $("recordBtn").disabled = false;
