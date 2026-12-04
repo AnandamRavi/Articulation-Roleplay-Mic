@@ -233,7 +233,8 @@
     if (waitingForSarah || !SpeechRecognitionConstructor) return;
     clearListeningTimers();
     listeningActive = true;
-    finalTranscript = "";
+    // When resuming after a replay, continue from the text already in the response box.
+    finalTranscript = clearDraft ? "" : ( $("draft").value.trim() ? $("draft").value.trim() + " " : "" );
     if (clearDraft) {
       $("draft").value = "";
       $("draft").dataset.original = "";
