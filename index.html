@@ -97,6 +97,11 @@
   let isRecording = false;
   let waitingForSarah = false;
   let lastSarahText = "";
+  let listeningActive = false;
+  let finalTranscript = "";
+  let silenceTimer = null;
+  let restartTimer = null;
+  const SILENCE_TIMEOUT_MS = 5000;
 
   const $ = id => document.getElementById(id);
 
@@ -136,7 +141,8 @@
 
   function configureSpeechRecognition(instance) {
     instance.lang = "en-IN";
-    instance.interimResults = false;
+    instance.continuous = true;
+    instance.interimResults = true;
     instance.maxAlternatives = 1;
     console.log("[Roleplay] SpeechRecognition instance created; language:", instance.lang);
     instance.onstart = () => {
@@ -144,15 +150,33 @@
       isRecording = true;
       $("recordBtn").textContent = "■ Stop recording";
       $("recordBtn").classList.add("recording");
-      $("status").textContent = "Listening… speak naturally, then stop when you have finished.";
+      $("status").textContent = "Listening… your response will be sent after 5 seconds of silence.";
     };
     instance.onresult = event => {
       console.log("[Roleplay] recognition.onresult; result count:", event.results.length);
-      const result = event.results[event.results.length - 1][0];
-      $("draft").value = result.transcript;
-      $("draft").dataset.original = result.transcript;
-      $("sendBtn").disabled = !result.transcript.trim() || waitingForSarah;
-      $("status").textContent = "Speech recognised. Review or correct the text, then send it to Sarah.";
+      let interimTranscript = "";
+      for (let i = 0; i < event.results.length; i++) {
+        const spoken = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          if (i >= event.resultIndex) finalTranscript += spoken.trim() + " ";
+        } else {
+          interimTranscript += spoken;
+        }
+      }
+      const recognised = (finalTranscript + interimTranscript).trim();
+      if (recognised) {
+        $("draft").value = recognised;
+        $("draft").dataset.original = recognised;
+        $("sendBtn").disabled = false;
+        $("status").textContent = "Listening… I'll send your response after 5 seconds of silence.";
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => {
+          if (listeningActive && !waitingForSarah && $("draft").value.trim()) {
+            $("status").textContent = "Sending your response…";
+            sendResponse();
+          }
+        }, SILENCE_TIMEOUT_MS);
+      }
     };
     instance.onerror = event => {
       console.error("[Roleplay] recognition.onerror", {
@@ -169,7 +193,47 @@
       isRecording = false;
       $("recordBtn").textContent = "🎙 Speak";
       $("recordBtn").classList.remove("recording");
+      if (listeningActive && !waitingForSarah) {
+        clearTimeout(restartTimer);
+        restartTimer = setTimeout(() => {
+          if (listeningActive && !waitingForSarah) startRecognitionInstance();
+        }, 300);
+      }
     };
+  }
+
+  function startRecognitionInstance() {
+    if (!listeningActive || waitingForSarah || !SpeechRecognitionConstructor) return;
+    try {
+      recognition = new SpeechRecognitionConstructor();
+      configureSpeechRecognition(recognition);
+      recognition.start();
+    } catch (error) {
+      console.error("[Roleplay] recognition restart failed", error.name, error.message);
+      listeningActive = false;
+      $("recordBtn").disabled = false;
+      $("status").textContent = "Continuous listening stopped. You can press Speak to try again or type your response.";
+    }
+  }
+
+  function clearListeningTimers() {
+    clearTimeout(silenceTimer);
+    clearTimeout(restartTimer);
+    silenceTimer = null;
+    restartTimer = null;
+  }
+
+  function beginListening(clearDraft) {
+    if (waitingForSarah || !SpeechRecognitionConstructor) return;
+    clearListeningTimers();
+    listeningActive = true;
+    finalTranscript = "";
+    if (clearDraft) {
+      $("draft").value = "";
+      $("draft").dataset.original = "";
+    }
+    $("sendBtn").disabled = true;
+    startRecognitionInstance();
   }
 
   function startRoleplay() {
@@ -195,26 +259,20 @@
       return;
     }
     if (isRecording && recognition) {
+      listeningActive = false;
+      clearListeningTimers();
       recognition.stop();
+      $("sendBtn").disabled = !$("draft").value.trim();
+      $("status").textContent = "Recording stopped. You can correct the transcript or send it.";
       return;
     }
     if (waitingForSarah) return;
-    $("draft").value = "";
-    $("draft").dataset.original = "";
-    $("sendBtn").disabled = true;
     console.log("[Roleplay] recognition.start() requested", {
       isRecording,
       waitingForSarah,
       visibilityState: document.visibilityState
     });
-    try {
-      recognition = new SpeechRecognitionConstructor();
-      configureSpeechRecognition(recognition);
-      recognition.start();
-    } catch (error) {
-      console.error("[Roleplay] recognition.start() threw an exception", error.name, error.message);
-      $("status").textContent = "Could not start speech recognition (" + error.name + "). Please try again.";
-    }
+    beginListening(true);
   }
 
   function startListeningAutomatically() {
@@ -225,23 +283,15 @@
       $("draft").focus();
       return;
     }
-    $("draft").value = "";
-    $("draft").dataset.original = "";
-    $("sendBtn").disabled = true;
-    try {
-      recognition = new SpeechRecognitionConstructor();
-      configureSpeechRecognition(recognition);
-      recognition.start();
-    } catch (error) {
-      console.error("[Roleplay] automatic recognition.start() failed", error.name, error.message);
-      $("recordBtn").disabled = false;
-      $("status").textContent = "Automatic listening could not start. Press Speak to try again, or type your response.";
-    }
+    beginListening(true);
   }
 
   function sendResponse() {
     const text = $("draft").value.trim();
     if (!text || waitingForSarah) return;
+    listeningActive = false;
+    clearListeningTimers();
+    if (recognition && isRecording) recognition.stop();
     const original = $("draft").dataset.original || text;
     const userTurn = { role:"user", content:text, recognisedText:original, corrected:(text !== original) };
     addMessage("user", text);
@@ -272,7 +322,7 @@
         transcript.push({ role:"assistant", content:result.data.reply });
         lastSarahText = result.data.reply;
         addMessage("assistant", result.data.reply);
-        $("status").textContent = "Sarah replied. Press Speak when you are ready.";
+        $("status").textContent = "Sarah replied. Listening will start automatically.";
         $("turnStatus").textContent = "Your turn";
         $("recordBtn").disabled = false;
         $("replayBtn").disabled = false;
